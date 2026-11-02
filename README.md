@@ -23,6 +23,8 @@ uses the existing 10ksim infrastructure; no local Nim or Docker setup is needed.
    when image building is disabled.
 5. Click **Run workflow** to start the run.
 
+**IMPORTANT!!!:** Before running large scale tests manually, inform DST with your intention first.
+
 ## Automatic execution
 
 The workflow is scheduled daily at **06:00 UTC**, using this repository's default
