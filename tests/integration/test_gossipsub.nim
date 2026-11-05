@@ -19,10 +19,15 @@ suite "GossipSub delivery accounting":
     check state.record(message("run", 0, 0), 0, 2, 3).isOk
     check state.seen.len == 1
     check state.selfCount == 1
+    check state.record(message("run", 0, 0), 0, 2, 3).isOk
+    check state.selfCount == 1
+    check state.record(message("run", 0, 2), 0, 2, 3).isOk
+    check state.selfCount == 2
     check state.record(message("other", 1, 1), 0, 2, 3).isErr
     check state.record(message("run", 2, 1), 0, 2, 3).isErr
     check state.record("run|1|9|network-lab-regression", 0, 2, 3).isErr
     check state.seen.len == 1
+    check state.selfCount == 2
 
   test "delivery threshold fails at 1479 and passes at 1480":
     let state = Received(runId: "run")

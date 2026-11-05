@@ -7,9 +7,12 @@ import results
 type Received* = ref object
   runId*: string
   seen*: HashSet[string]
-  selfCount*: int
+  selfRounds: HashSet[int]
   publishingStarted*: bool
   failure*: string
+
+proc selfCount*(state: Received): int =
+  state.selfRounds.len
 
 proc message*(runId: string, index, round: int): string =
   runId & "|" & $index & "|" & $round & "|network-lab-regression"
@@ -27,7 +30,7 @@ proc record*(
         raw != message(state.runId, index, round):
       return err("invalid publisher, sequence or payload")
     if index == ownIndex:
-      inc state.selfCount
+      state.selfRounds.incl(round)
     else:
       state.seen.incl($index & ":" & $round)
     ok()
