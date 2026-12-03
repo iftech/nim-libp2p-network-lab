@@ -172,6 +172,7 @@ proc keepPeersAlive(
 proc awaitPhase(
     switch: Switch,
     peer: PeerId,
+    address: MultiAddress,
     cfg: NodeConfig,
     state: Received,
     command, desired: string,
@@ -184,7 +185,7 @@ proc awaitPhase(
 
     try:
       let phaseResult = await exchange(
-        switch, peer, command, cfg.index, cfg.configSignature()
+        switch, peer, command, cfg.index, cfg.configSignature(), addresses = @[address]
       )
         .wait(CoordinatorRequestTimeout)
       if phaseResult.isErr:
@@ -310,7 +311,8 @@ proc registerWithBootstrap(
 ): Future[Result[void, string]] {.async.} =
   try:
     let phaseResult = await awaitPhase(
-      switch, connection.peerId, cfg, state, "register", "ready", deadline
+      switch, connection.peerId, connection.address, cfg, state, "register", "ready",
+      deadline,
     )
     if phaseResult.isErr:
       return Result[void, string].err(phaseResult.error)
@@ -356,7 +358,8 @@ proc discoverParticipants(
         "GossipSub mesh did not reach stable readiness before deadline"
       )
     let phaseResult = await awaitPhase(
-      switch, connection.peerId, cfg, state, "ready", "publish", deadline
+      switch, connection.peerId, connection.address, cfg, state, "ready", "publish",
+      deadline,
     )
     if phaseResult.isErr:
       return Result[void, string].err(phaseResult.error)
@@ -397,7 +400,8 @@ proc verifyDelivery(
 ): Future[Result[void, string]] {.async.} =
   try:
     let phaseResult = await awaitPhase(
-      switch, connection.peerId, cfg, state, "published", "verify", deadline
+      switch, connection.peerId, connection.address, cfg, state, "published", "verify",
+      deadline,
     )
     if phaseResult.isErr:
       return Result[void, string].err(phaseResult.error)
@@ -438,7 +442,8 @@ proc verifyDelivery(
         missing = missing
       return Result[void, string].err("delivery below configured threshold")
     let completionResult = await awaitPhase(
-      switch, connection.peerId, cfg, state, "verified", "complete", deadline
+      switch, connection.peerId, connection.address, cfg, state, "verified", "complete",
+      deadline,
     )
     if completionResult.isErr:
       return Result[void, string].err(completionResult.error)
@@ -454,16 +459,22 @@ proc verifyDelivery(
     return Result[void, string].err(exc.msg)
 
 proc reportPhaseFailure(
-    switch: Switch, cfg: NodeConfig, bootstrapPeerId: PeerId, message: string
+    switch: Switch, cfg: NodeConfig, connection: BootstrapConnection, message: string
 ): Future[void] {.async.} =
   error "GossipSub self-check failed",
     nodeIndex = cfg.index,
     peerId = switch.peerInfo.peerId,
-    bootstrapPeerId,
+    bootstrapPeerId = connection.peerId,
     error = message
   try:
     discard await exchange(
-      switch, bootstrapPeerId, "failed", cfg.index, cfg.configSignature(), message
+      switch,
+      connection.peerId,
+      "failed",
+      cfg.index,
+      cfg.configSignature(),
+      message,
+      addresses = @[connection.address],
     )
       .wait(FailureReportTimeout)
   except CancelledError as exc:
@@ -505,7 +516,7 @@ proc runExperiment(
     await registerWithBootstrap(switch, cfg, base, state, connection, deadline)
   if registrationResult.isErr:
     recordFailure("gossipsub", "registration", "registration", registrationResult.error)
-    await reportPhaseFailure(switch, cfg, connection.peerId, registrationResult.error)
+    await reportPhaseFailure(switch, cfg, connection, registrationResult.error)
     return Result[void, string].err(registrationResult.error)
 
   let discoveryResult = await discoverParticipants(
@@ -513,20 +524,20 @@ proc runExperiment(
   )
   if discoveryResult.isErr:
     recordFailure("gossipsub", "discovery", "discovery", discoveryResult.error)
-    await reportPhaseFailure(switch, cfg, connection.peerId, discoveryResult.error)
+    await reportPhaseFailure(switch, cfg, connection, discoveryResult.error)
     return Result[void, string].err(discoveryResult.error)
 
   let publishingResult = await publishMessages(gossip, cfg, state)
   if publishingResult.isErr:
     recordFailure("gossipsub", "publishing", "publishing", publishingResult.error)
-    await reportPhaseFailure(switch, cfg, connection.peerId, publishingResult.error)
+    await reportPhaseFailure(switch, cfg, connection, publishingResult.error)
     return Result[void, string].err(publishingResult.error)
 
   let verificationResult =
     await verifyDelivery(switch, cfg, gossip, state, connection, deadline)
   if verificationResult.isErr:
     recordFailure("gossipsub", "verification", "verification", verificationResult.error)
-    await reportPhaseFailure(switch, cfg, connection.peerId, verificationResult.error)
+    await reportPhaseFailure(switch, cfg, connection, verificationResult.error)
     return Result[void, string].err(verificationResult.error)
   Result[void, string].ok()
 

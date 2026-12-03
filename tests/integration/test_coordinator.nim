@@ -22,9 +22,16 @@ proc completionNotification() {.async.} =
       await client.start()
       peer = await client.connect(address, allowUnknownPeerId = true)
     let signature = loadEnvConfig(true).get().configSignature()
-    for command in ["register", "ready", "published"]:
+    for command in ["register", "ready"]:
       for i, client in clients:
         doAssert (await exchange(client, peer, command, i, signature)).isOk
+    # A participant can lose its bootstrap connection while publishing.
+    # Its next report must reconnect so the publish barrier can complete.
+    await clients[0].disconnect(peer)
+    for i, client in clients:
+      let response =
+        await exchange(client, peer, "published", i, signature, addresses = @[address])
+      doAssert response.get() == (if i == 2: "verify" else: "publish")
     for i, client in clients:
       let response = (await exchange(client, peer, "verified", i, signature)).get()
       doAssert response == (if i == 2: "complete" else: "verify")
