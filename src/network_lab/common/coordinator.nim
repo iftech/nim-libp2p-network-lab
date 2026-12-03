@@ -170,10 +170,15 @@ proc exchange*(
     index: int,
     signature: string,
     reason: string = "",
+    addresses: seq[MultiAddress] = @[],
 ): Future[Result[string, string]] {.async: (raises: [CancelledError]).} =
   var stream: Stream
   try:
-    stream = await switch.dial(peer, ControlCodec)
+    stream =
+      if addresses.len > 0:
+        await switch.dial(peer, addresses, ControlCodec)
+      else:
+        await switch.dial(peer, ControlCodec)
     let suffix =
       if reason.len > 0:
         "|" & reason[0 ..< min(reason.len, 400)]
